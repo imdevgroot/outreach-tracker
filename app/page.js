@@ -17,6 +17,46 @@ const TYPE_COLORS = {
 
 const FILTERS = ['All', 'SMS', 'Email', 'Replied', 'Interested', 'Converted'];
 
+function SignalIcon() {
+  return (
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M5 12.55a11 11 0 0 1 14.08 0"/>
+      <path d="M1.42 9a16 16 0 0 1 21.16 0"/>
+      <path d="M8.53 16.11a6 6 0 0 1 6.95 0"/>
+      <line x1="12" y1="20" x2="12.01" y2="20"/>
+    </svg>
+  );
+}
+
+function PlusIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
+      <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+    </svg>
+  );
+}
+
+function ArchiveIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><line x1="10" y1="12" x2="14" y2="12"/>
+    </svg>
+  );
+}
+
+function SkeletonRow() {
+  return (
+    <div className={styles.skeletonRow}>
+      <div className={styles.skeletonCell} style={{ width: '28%' }} />
+      <div className={styles.skeletonCell} style={{ width: '18%' }} />
+      <div className={styles.skeletonCell} style={{ width: '10%' }} />
+      <div className={styles.skeletonCell} style={{ width: '18%' }} />
+      <div className={styles.skeletonCell} style={{ width: '8%' }} />
+      <div className={styles.skeletonCell} style={{ width: '10%' }} />
+    </div>
+  );
+}
+
 export default function Dashboard() {
   const [records, setRecords] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -26,6 +66,7 @@ export default function Dashboard() {
   const [expandedId, setExpandedId] = useState(null);
   const [editingNotes, setEditingNotes] = useState({});
   const [notesValues, setNotesValues] = useState({});
+  const [showArchived, setShowArchived] = useState(false);
 
   const fetchRecords = useCallback(async () => {
     try {
@@ -44,7 +85,7 @@ export default function Dashboard() {
   }, [fetchRecords]);
 
   const filtered = records.filter((r) => {
-    if (r.archived) return false;
+    if (showArchived ? !r.archived : r.archived) return false;
     const matchSearch =
       search === '' ||
       r.businessName.toLowerCase().includes(search.toLowerCase()) ||
@@ -56,14 +97,18 @@ export default function Dashboard() {
     return r.status === filter;
   });
 
+  const active = records.filter((r) => !r.archived);
   const stats = {
-    total: records.filter((r) => !r.archived).length,
-    replied: records.filter((r) => r.status === 'Replied' && !r.archived).length,
-    interested: records.filter((r) => r.status === 'Interested' && !r.archived).length,
-    converted: records.filter((r) => r.status === 'Converted' && !r.archived).length,
-    revenue: records
-      .filter((r) => r.status === 'Converted' && !r.archived)
+    total: active.length,
+    replied: active.filter((r) => r.status === 'Replied').length,
+    interested: active.filter((r) => r.status === 'Interested').length,
+    converted: active.filter((r) => r.status === 'Converted').length,
+    revenue: active
+      .filter((r) => r.status === 'Converted')
       .reduce((sum, r) => sum + (Number(r.revenue) || 0), 0),
+    convRate: active.length > 0
+      ? Math.round((active.filter((r) => r.status === 'Converted').length / active.length) * 100)
+      : 0,
   };
 
   async function updateStatus(id, status) {
@@ -84,6 +129,15 @@ export default function Dashboard() {
     fetchRecords();
   }
 
+  async function unarchiveRecord(id) {
+    await fetch(`/api/outreach/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ archived: false }),
+    });
+    fetchRecords();
+  }
+
   async function saveNotes(id) {
     const notes = notesValues[id] ?? '';
     await fetch(`/api/outreach/${id}`, {
@@ -96,7 +150,7 @@ export default function Dashboard() {
   }
 
   async function deleteRecord(id) {
-    if (!confirm('Delete this record?')) return;
+    if (!confirm('Delete this record permanently?')) return;
     await fetch(`/api/outreach/${id}`, { method: 'DELETE' });
     fetchRecords();
   }
@@ -105,38 +159,50 @@ export default function Dashboard() {
     <div className={styles.app}>
       <header className={styles.header}>
         <div className={styles.headerInner}>
-          <div>
-            <h1 className={styles.logo}>📡 Outreach Tracker</h1>
-            <p className={styles.logoSub}>NuPeeks CRM — Track every text & email</p>
+          <div className={styles.headerBrand}>
+            <div className={styles.brandIcon}>
+              <SignalIcon />
+            </div>
+            <div>
+              <h1 className={styles.logo}>Outreach Tracker</h1>
+              <p className={styles.logoSub}>NuPeeks CRM — Track every text &amp; email</p>
+            </div>
           </div>
-          <button className={styles.addBtn} onClick={() => setShowModal(true)}>
-            + Add Record
-          </button>
+          <div className={styles.headerActions}>
+            <button
+              className={styles.archiveToggle}
+              onClick={() => setShowArchived(!showArchived)}
+            >
+              {showArchived ? 'Active' : 'Archived'} ({records.filter((r) => showArchived ? !r.archived : r.archived).length})
+            </button>
+            <button className={styles.addBtn} onClick={() => setShowModal(true)}>
+              <PlusIcon /> Add Record
+            </button>
+          </div>
         </div>
       </header>
 
       <main className={styles.main}>
         {/* Stats Row */}
-        <div className={styles.statsRow}>
-          {[
-            { label: 'Total Sent', value: stats.total, color: '#6b7280' },
-            { label: 'Replied', value: stats.replied, color: '#3b82f6' },
-            { label: 'Interested', value: stats.interested, color: '#f59e0b' },
-            { label: 'Converted', value: stats.converted, color: '#10b981' },
-            {
-              label: 'Revenue Earned',
-              value: `$${stats.revenue.toLocaleString()}`,
-              color: '#10b981',
-            },
-          ].map((s) => (
-            <div key={s.label} className={styles.statCard}>
-              <div className={styles.statValue} style={{ color: s.color }}>
-                {s.value}
+        {!showArchived && (
+          <div className={styles.statsRow}>
+            {[
+              { label: 'Total Sent', value: stats.total, color: '#6b7280' },
+              { label: 'Replied', value: stats.replied, color: '#3b82f6' },
+              { label: 'Interested', value: stats.interested, color: '#f59e0b' },
+              { label: 'Converted', value: stats.converted, color: '#10b981' },
+              { label: 'Conv. Rate', value: `${stats.convRate}%`, color: '#a78bfa' },
+              { label: 'Revenue', value: `$${stats.revenue.toLocaleString()}`, color: '#10b981' },
+            ].map((s) => (
+              <div key={s.label} className={styles.statCard}>
+                <div className={styles.statValue} style={{ color: s.color }}>
+                  {s.value}
+                </div>
+                <div className={styles.statLabel}>{s.label}</div>
               </div>
-              <div className={styles.statLabel}>{s.label}</div>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        )}
 
         {/* Filter + Search */}
         <div className={styles.controls}>
@@ -161,13 +227,40 @@ export default function Dashboard() {
 
         {/* Records */}
         {loading ? (
-          <div className={styles.empty}>Loading...</div>
+          <div className={styles.table}>
+            <div className={styles.tableHead}>
+              <span>Business</span>
+              <span>Contact</span>
+              <span>Demo Site</span>
+              <span>Message</span>
+              <span>Date</span>
+              <span>Status</span>
+              <span>Notes</span>
+              <span>Actions</span>
+            </div>
+            {[...Array(5)].map((_, i) => <SkeletonRow key={i} />)}
+          </div>
         ) : filtered.length === 0 ? (
-          <div className={styles.empty}>
-            No records yet.{' '}
-            <button className={styles.emptyAdd} onClick={() => setShowModal(true)}>
-              Add your first outreach →
-            </button>
+          <div className={styles.emptyState}>
+            <div className={styles.emptyIcon}>
+              <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#374151" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M5 12.55a11 11 0 0 1 14.08 0"/>
+                <path d="M1.42 9a16 16 0 0 1 21.16 0"/>
+                <path d="M8.53 16.11a6 6 0 0 1 6.95 0"/>
+                <line x1="12" y1="20" x2="12.01" y2="20"/>
+              </svg>
+            </div>
+            <h3 className={styles.emptyTitle}>
+              {search ? 'No results found' : showArchived ? 'No archived records' : 'No outreach yet'}
+            </h3>
+            <p className={styles.emptyDesc}>
+              {search ? `No records matching "${search}"` : showArchived ? 'Archive records to see them here.' : 'Start tracking your outreach to land more clients.'}
+            </p>
+            {!showArchived && !search && (
+              <button className={styles.emptyAdd} onClick={() => setShowModal(true)}>
+                Add your first outreach record
+              </button>
+            )}
           </div>
         ) : (
           <div className={styles.table}>
@@ -196,7 +289,10 @@ export default function Dashboard() {
                 <div className={styles.cellDemo}>
                   {r.demoUrl ? (
                     <a href={r.demoUrl} target="_blank" rel="noreferrer" className={styles.demoLink}>
-                      View Site ↗
+                      View Site
+                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{marginLeft:3}}>
+                        <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/>
+                      </svg>
                     </a>
                   ) : (
                     <span className={styles.noData}>—</span>
@@ -232,7 +328,7 @@ export default function Dashboard() {
                       />
                       <div className={styles.notesBtns}>
                         <button className={styles.notesSave} onClick={() => saveNotes(r.id)}>Save</button>
-                        <button className={styles.notesCancel} onClick={() => setEditingNotes((prev) => ({ ...prev, [r.id]: false }))}>✕</button>
+                        <button className={styles.notesCancel} onClick={() => setEditingNotes((prev) => ({ ...prev, [r.id]: false }))}>Cancel</button>
                       </div>
                     </div>
                   ) : (
@@ -248,25 +344,37 @@ export default function Dashboard() {
                   )}
                 </div>
                 <div className={styles.cellActions}>
-                  {r.status !== 'Replied' && (
-                    <button className={styles.actionBtn} style={{ '--c': '#3b82f6' }} onClick={() => updateStatus(r.id, 'Replied')}>
-                      Replied
+                  {showArchived ? (
+                    <button className={styles.actionBtn} style={{ '--c': '#3b82f6' }} onClick={() => unarchiveRecord(r.id)}>
+                      Restore
                     </button>
+                  ) : (
+                    <>
+                      {r.status !== 'Replied' && (
+                        <button className={styles.actionBtn} style={{ '--c': '#3b82f6' }} onClick={() => updateStatus(r.id, 'Replied')}>
+                          Replied
+                        </button>
+                      )}
+                      {r.status !== 'Interested' && (
+                        <button className={styles.actionBtn} style={{ '--c': '#f59e0b' }} onClick={() => updateStatus(r.id, 'Interested')}>
+                          Interested
+                        </button>
+                      )}
+                      {r.status !== 'Converted' && (
+                        <button className={styles.actionBtn} style={{ '--c': '#10b981' }} onClick={() => updateStatus(r.id, 'Converted')}>
+                          Converted
+                        </button>
+                      )}
+                      <button className={styles.archiveBtnInline} onClick={() => archiveRecord(r.id)}>
+                        <ArchiveIcon />
+                      </button>
+                    </>
                   )}
-                  {r.status !== 'Interested' && (
-                    <button className={styles.actionBtn} style={{ '--c': '#f59e0b' }} onClick={() => updateStatus(r.id, 'Interested')}>
-                      Interested
-                    </button>
-                  )}
-                  {r.status !== 'Converted' && (
-                    <button className={styles.actionBtn} style={{ '--c': '#10b981' }} onClick={() => updateStatus(r.id, 'Converted')}>
-                      Converted
-                    </button>
-                  )}
-                  <button className={styles.actionBtn} style={{ '--c': '#6b7280' }} onClick={() => archiveRecord(r.id)}>
-                    Archive
+                  <button className={styles.deleteBtn} onClick={() => deleteRecord(r.id)}>
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
+                      <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+                    </svg>
                   </button>
-                  <button className={styles.deleteBtn} onClick={() => deleteRecord(r.id)}>✕</button>
                 </div>
               </div>
             ))}
@@ -310,7 +418,11 @@ function AddModal({ onClose, onAdded }) {
       <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
         <div className={styles.modalHeader}>
           <h2>Add Outreach Record</h2>
-          <button className={styles.modalClose} onClick={onClose}>✕</button>
+          <button className={styles.modalClose} onClick={onClose}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
+              <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+            </svg>
+          </button>
         </div>
         <form onSubmit={handleSubmit} className={styles.modalForm}>
           <div className={styles.formRow}>
@@ -319,7 +431,7 @@ function AddModal({ onClose, onAdded }) {
               required
               value={form.businessName}
               onChange={(e) => setForm({ ...form, businessName: e.target.value })}
-              placeholder="Joe's Plumbing LLC"
+              placeholder="Joe&apos;s Plumbing LLC"
             />
           </div>
           <div className={styles.formRow2}>
